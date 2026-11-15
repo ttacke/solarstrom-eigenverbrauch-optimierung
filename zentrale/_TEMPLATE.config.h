@@ -54,14 +54,7 @@ namespace Local {
 		const int heizung_min_schaltzeit_in_min = 60;
 		const int heizstab_benoetigte_leistung_in_w = 1500;
 		const int heizungs_temperatur_differenz_nullpunkt = 540;
-		const int heizstab_einschalt_differenzwert = 2;
-		const int heizstab_ausschalt_differenzwert = 7;// +3°
 		const float heizungs_temperatur_differenz_umrechnungsfaktor = 1.875; // das sind 1°C
-		const int heiz_verdichter_maximale_laufzeit_in_s = 8 * 3600; // 8h
-		// Nur nach erreichter Maximallaufzeit: Relais aus, nach dieser Dauer wieder
-		// freigeben. Bei einem normalen Verdichterstopp wird nicht geschaltet, der
-		// Stopp wird nur erkannt und geloggt.
-		const int heiz_verdichter_zwangspausen_dauer_in_s = 1 * 3600; // 1h
 		// Schwelle fuer "Heiz-WP laeuft" je Monat (Index 1..12, [0] unbenutzt).
 		// Die Abluft liegt bei stehender WP auf Raumtemperatur; die Schwelle muss
 		// zwischen Kaltluft (Luefter laeuft) und Raumtemperatur liegen, im unteren

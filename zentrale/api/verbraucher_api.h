@@ -1015,38 +1015,6 @@ namespace Local::Api {
 						return;
 					}
 				}
-				if(// Zwangspause nach 8h Laufzeit beenden
-					!verbraucher.heizung_ist_an
-					&& !verbraucher.heiz_verdichter_relay_ist_an
-					&& verbraucher.heiz_verdichter_aus_seit > 0
-					&& timestamp - verbraucher.heiz_verdichter_aus_seit
-						>=
-						cfg->heiz_verdichter_zwangspausen_dauer_in_s
-				) {
-					verbraucher.heiz_verdichter_laeuft_seit = 0;
-					Local::SemipersistentData::heiz_verdichter_laeuft_seit = verbraucher.heiz_verdichter_laeuft_seit;
-					verbraucher.heiz_verdichter_aus_seit = timestamp;
-					Local::SemipersistentData::heiz_verdichter_aus_seit = verbraucher.heiz_verdichter_aus_seit;
-					_log((char*) "heiz_verdichter: PAUSE-ENDE");
-					verbraucher.heiz_verdichter_relay_ist_an = true;
-					_schalte_heiz_verdichter_relay(verbraucher.heiz_verdichter_relay_ist_an);
-					return;
-				}
-				if(// Zwangspause starten
-					verbraucher.heizung_ist_an
-					&& verbraucher.heiz_verdichter_relay_ist_an
-					&& verbraucher.heiz_verdichter_laeuft_seit
-					&& timestamp - verbraucher.heiz_verdichter_laeuft_seit
-						>=
-						cfg->heiz_verdichter_maximale_laufzeit_in_s
-				) {
-					_log((char*) "heiz_verdichter: ZWANGSPAUSE-START");
-					verbraucher.heiz_verdichter_aus_seit = timestamp;
-					Local::SemipersistentData::heiz_verdichter_aus_seit = verbraucher.heiz_verdichter_aus_seit;
-					verbraucher.heiz_verdichter_relay_ist_an = false;
-					_schalte_heiz_verdichter_relay(verbraucher.heiz_verdichter_relay_ist_an);
-					return;
-				}
 			}
 
 			if(
@@ -1054,29 +1022,9 @@ namespace Local::Api {
 				&& !_einschalten_wegen_lastgrenzen_verboten(
 					verbraucher, cfg->heizstab_benoetigte_leistung_in_w
 				)
-				&& (
-					verbraucher.heizungs_temperatur_differenz <= cfg->heizstab_einschalt_differenzwert
-					||
-					verbraucher.aktueller_akku_ladenstand_in_promille >= akku_zielladestand_fuer_ueberladen_in_promille
-				)
 			) {
-				if(verbraucher.heizungs_temperatur_differenz <= cfg->heizstab_einschalt_differenzwert) {
-					_log((char*) "heizstab>an>TempDiffNiedrig");
-				} else {
-					_log((char*) "heizstab>an>SocHoch");
-				}
+				_log((char*) "heizstab>im normalfall erlauben");
 				verbraucher.heizstabbetrieb_ist_erlaubt = true;
-				_schalte_heizstab_relay(verbraucher.heizstabbetrieb_ist_erlaubt);
-				return;
-			} else if(
-				verbraucher.heizstabbetrieb_ist_erlaubt
-				&&
-				verbraucher.heizungs_temperatur_differenz >= cfg->heizstab_ausschalt_differenzwert
-				&&
-				verbraucher.aktueller_akku_ladenstand_in_promille < akku_zielladestand_fuer_ueberladen_in_promille - cfg->ueberladen_hysterese_in_promille
-			) {
-				_log((char*) "heizstab>aus>TempDiffHoch");
-				verbraucher.heizstabbetrieb_ist_erlaubt = false;
 				_schalte_heizstab_relay(verbraucher.heizstabbetrieb_ist_erlaubt);
 				return;
 			}
