@@ -3,6 +3,8 @@
 /netz-relay/config.h
 /sd-karteninhalt/*
 /temperatur_differenz_messer/config.h
+/sonnenwecker/config.h
+/sonnenwecker/.pio/
 /test/config.h
 /WORKLOG.md
 /CLAUDE.md
