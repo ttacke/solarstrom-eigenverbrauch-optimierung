@@ -22,7 +22,8 @@ OUTPUT_DIR = SCRIPTE_DIR
 def lade_tag(ziel_datum: str) -> pd.DataFrame:
     df = pd.read_csv(CSV, index_col=False, low_memory=False)
     df = df[df["zeitpunkt"] != 0].copy()
-    df["ts"] = pd.to_datetime(df["zeitpunkt"], unit="s")
+    df["ts"] = (pd.to_datetime(df["zeitpunkt"], unit="s", utc=True)
+                .dt.tz_convert("Europe/Berlin").dt.tz_localize(None))
     df["date"] = df["ts"].dt.date.astype(str)
 
     if ziel_datum not in df["date"].values:

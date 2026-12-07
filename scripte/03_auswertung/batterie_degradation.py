@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 
 # --- Parameter ---
 INPUT_CSV       = '../solar.csv'
-NOMINAL_KWH     = 7.65     # BYD HVS 7.7 Brutto
+NOMINAL_KWH     = 7.68     # config.h:akku_groesse_in_wh = 7680 (BYD HVS 7.7, 7.65 brutto)
 SAMPLE_S        = 60       # Messintervall in Sekunden
 MIN_SOC_SWING   = 300      # Mindest-Hub in Promille (= 30%) für gültigen Halbzyklus
 SMOOTH_WINDOW   = 15       # Glättungsfenster SoC (Minuten)

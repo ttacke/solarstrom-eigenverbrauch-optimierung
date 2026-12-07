@@ -116,7 +116,8 @@ print(f"""
 Maximallasten und Überlast – Jahresauswertung
   Per-Phase:  Fronius-Messung, Annahme {VOLTAGE_V}V pro Phase
   Gesamt:     Smart Meter (netzbezug_in_w)
-  Überlast Gesamt:    > {LIMIT_W}W  (Hausanschluss-Auslegung)
+  Überlast Gesamt:    > {LIMIT_W}W  (config.h:maximaler_netzbezug_ausschaltgrenze_in_w,
+                                     Auslegung laut Kommentar 9000 W)
   Überlast Pro Phase: > {LIMIT_PHASE_W}W  ({LIMIT_PHASE_W // VOLTAGE_V}A × {VOLTAGE_V}V)
 """)
 
