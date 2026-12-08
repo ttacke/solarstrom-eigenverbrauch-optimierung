@@ -5,33 +5,22 @@ Pro Monat eine Grafik. X-Achse = Kalendertag, Y-Achse = Uhrzeit. Gefaerbte
 Balken markieren die Zustaende, sodass Lage und Dauer ueber den Monat sichtbar
 sind.
 
-Quellen: scripte/solar.csv
-- waermepumpen_abluft_temperatur          (0 = fehlend)
-- heizungs_temperatur_differenz_in_grad   (Vor-/Ruecklauf)
-- l2_strom_ma + l2_solarstrom_ma          (L2, Messpunkt netzseitig)
+Quelle: scripte/solar.csv, Spalten
+- heiz_wp_verdichter_an   (0/1)
+- heizstab_an            (0/1)
+- heiz_wp_zwangspause    (0/1)
 
-Regel 1 Verdichter laeuft: Abluft <= Monatsschwelle und Abluft != 0.
-Regel 2 Zwangspause: Abluft springt innerhalb von 2 min um >= SPRUNG_K ueber
-  die Monatsschwelle und bleibt dort. Das ist ein Gerätezustand, die Steuerung
-  sieht ihn nicht. heizung_relay_ist_an ist dafuer unbrauchbar, es kann 0 sein
-  waehrend die WP laeuft.
-Regel 3 Heizstab: Vorlauf-DeltaT steigt um mindestens DT_ANSTIEG_K innerhalb
-  von DT_FENSTER_MIN Minuten und L2 liegt ueber L2_GRUNDLAST.
-  heizungsunterstuetzung_an und hs1 sind unbrauchbar (dauerhaft 1 = Freigabe).
+Die Zustaende werden in 02_erzeuge_csv_aus_logs.pl ermittelt, nicht hier. Die
+Erkennungsregeln stehen dort als _ermittle_zustaende(). Dieses Script liest nur
+noch die fertigen Spalten und zeichnet. Damit gilt dieselbe Ermittlung fuer jede
+Auswertung, die solar.csv nutzt.
 
-  Bewusst kumulativer Anstieg statt Rate: DeltaT ist auf 0.533 K quantisiert
-  ((raw-540)/1.875), eine Quantisierungsstufe pro 5 min ergibt 0.107 K/min.
-  Eine Rate-Schwelle, die dieses Rauschen abweist, weist auch den echten
-  Anstieg ab (6.12.2026: 20.8 -> 24.0 K in 20 min = 0.16 K/min). Ueber 20 min
-  trennt der kumulative Anstieg: Sommer 0 Treffer, Winter 19-76 je Monat.
+Zeitbasis: zeitpunkt ist ein Epoch-Wert, Anzeige in Europe/Berlin. Die Spalten
+datum/jahr/monat/tag des CSV sind UTC und taugen nicht zur Monatsbildung.
 
-Grenze: L2 ist eine Summenlast am netzseitigen Messpunkt. Die Zuordnung zum
-Heizstab ist eine Kombinationsregel, kein direkter Messwert. Einzelne
-Lastspitzen anderer Verbraucher koennen als Heizstab gelesen werden. Umgekehrt
-kann ein Heizstab-Lauf ohne DeltaT-Anstieg (Kessel bereits heiss) unentdeckt
-bleiben.
-
-Zeitbasis: zeitpunkt ist ein Epoch-Wert, Anzeige in Europe/Berlin.
+Leistungen fuer die kWh-Spalte sind gesetzt, nicht gemessen:
+Verdichter 373 W (Lastsprung-Messung, siehe heiz_wp_verbrauch.py),
+Heizstab 1500 W (config.h:heizstab_benoetigte_leistung_in_w).
 """
 import argparse
 from pathlib import Path
@@ -43,27 +32,13 @@ import numpy as np
 import pandas as pd
 from matplotlib.colors import to_rgb
 
-PROJEKT = Path("~/workspace/solarstrom-eigenverbrauch-optimierung").expanduser()
+PROJEKT = Path(__file__).resolve().parents[2]
 CSV = PROJEKT / "scripte" / "solar.csv"
 ZEITZONE = "Europe/Berlin"
-SPANNUNG_V = 230
-
-MONATSSCHWELLE = {
-    1: 9.00, 2: 8.50, 3: 8.80, 4: 9.60, 5: 10.30,
-    6: 10.82, 7: 11.34, 8: 11.86, 9: 12.38,
-    10: 12.90, 11: 11.00, 12: 10.00,
-}  # spiegelt config.h:heizung_max_ablufttemperatur_wenn_aktiv(monat)
 
 START = pd.Timestamp("2026-12-01")  # frueherer Datenbestand nicht auswertbar
 
-SPRUNG_K = 3.0          # Mindestsprung der Abluft fuer eine Zwangspause
-SPRUNG_MIN = 2          # Zeitfenster fuer den Sprung
-PAUSE_MIN = 3           # Mindestdauer oberhalb der Schwelle
-DT_ANSTIEG_K = 1.6      # K, kumulierter DeltaT-Anstieg im Fenster
-DT_FENSTER_MIN = 20     # min, Fensterbreite fuer den Anstieg
-L2_GRUNDLAST = 800.0    # W, darunter ueberwiegt fallendes DeltaT
-
-LEISTUNG_VERDICHTER_W = 380.0   # Anwendervorgabe
+LEISTUNG_VERDICHTER_W = 373.0   # Lastsprung-Messung, siehe heiz_wp_verbrauch.py
 LEISTUNG_HEIZSTAB_W = 1500.0    # config.h:heizstab_benoetigte_leistung_in_w
 
 PX_MINUTEN = 10   # Auflösung des Rasters: Minuten je Bildpunkt
@@ -74,70 +49,29 @@ FARBE_VERDICHTER = "#4a8"
 FARBE_HEIZSTAB = "#e8a020"
 FARBE_ZWANGSPAUSE = "#c02020"
 
+SPALTEN = ["heiz_wp_verdichter_an", "heizstab_an", "heiz_wp_zwangspause"]
+
 
 def lade(von, bis):
-    spalten = ["zeitpunkt", "waermepumpen_abluft_temperatur",
-               "heizungs_temperatur_differenz_in_grad",
-               "l2_strom_ma", "l2_solarstrom_ma"]
-    df = pd.read_csv(CSV, index_col=False, low_memory=False, usecols=spalten)
+    df = pd.read_csv(CSV, index_col=False, low_memory=False,
+                     usecols=["zeitpunkt"] + SPALTEN)
     df = df[df.zeitpunkt != 0].copy()
     df["ts"] = (pd.to_datetime(df.zeitpunkt, unit="s", utc=True)
                 .dt.tz_convert(ZEITZONE).dt.tz_localize(None))
     df = df[(df.ts >= von) & (df.ts < bis)].sort_values("ts")
-    df["abluft"] = pd.to_numeric(df.waermepumpen_abluft_temperatur,
-                                 errors="coerce").replace(0, np.nan)
-    df["delta"] = pd.to_numeric(df.heizungs_temperatur_differenz_in_grad,
-                                errors="coerce")
-    l2_ma = (pd.to_numeric(df.l2_strom_ma, errors="coerce").fillna(0)
-             + pd.to_numeric(df.l2_solarstrom_ma, errors="coerce").fillna(0))
-    df["l2_w"] = l2_ma / 1000 * SPANNUNG_V
-    df["schwelle"] = df.ts.dt.month.map(MONATSSCHWELLE)
-    return df.reset_index(drop=True)
+    df = df.drop_duplicates("ts").reset_index(drop=True)
+    for spalte in SPALTEN:
+        df[spalte] = pd.to_numeric(df[spalte], errors="coerce")
+    return df
 
 
-def markiere_verdichter(df):
-    """Abluft unter der Monatsschwelle und vorhanden."""
-    return (df.abluft.notna() & (df.abluft <= df.schwelle)).to_numpy()
+def marke(df, spalte):
+    return (df[spalte] == 1).fillna(False).to_numpy()
 
 
-def markiere_zwangspause(df):
-    """Sprung ueber die Schwelle mit anschliessendem Halten oberhalb."""
-    abluft = df.abluft.to_numpy()
-    schwelle = df.schwelle.to_numpy()
-    anzahl = len(df)
-    marke = np.zeros(anzahl, dtype=bool)
-    for i in range(anzahl):
-        if np.isnan(abluft[i]) or abluft[i] <= schwelle[i]:
-            continue
-        # Referenzwert innerhalb der letzten SPRUNG_MIN Minuten vor dem Sprung
-        frueher = abluft[max(0, i - SPRUNG_MIN):i]
-        frueher = frueher[~np.isnan(frueher)]
-        if not len(frueher):
-            continue
-        if abluft[i] - frueher.min() < SPRUNG_K:
-            continue
-        # Halten oberhalb pruefen
-        spaeter = abluft[i:i + PAUSE_MIN + 1]
-        if np.isnan(spaeter).any() or (spaeter <= schwelle[i]).any():
-            continue
-        ende = i
-        while ende < anzahl and not np.isnan(abluft[ende]) \
-                and abluft[ende] > schwelle[ende]:
-            marke[ende] = True
-            ende += 1
-        i = ende
-    return marke
-
-
-def markiere_heizstab(df):
-    """DeltaT steigt kumuliert und L2 ueber Grundlast."""
-    anstieg = df.delta - df.delta.shift(DT_FENSTER_MIN)
-    return ((anstieg >= DT_ANSTIEG_K) & (df.l2_w >= L2_GRUNDLAST)).to_numpy()
-
-
-def fenster(df, marke, mindest_min=1):
+def fenster(df, markierung, mindest_min=1):
     """Zusammenhaengende Minuten als (start, ende) in Tageskoordinaten."""
-    lauf = df[marke]
+    lauf = df[markierung]
     if lauf.empty:
         return []
     gruppen = (lauf.ts.diff() > pd.Timedelta(minutes=2)).cumsum()
@@ -149,13 +83,13 @@ def fenster(df, marke, mindest_min=1):
     return ergebnis
 
 
-def raster_zeile(df, marke, von, breite):
+def raster_zeile(df, markierung, von, breite):
     """Minuten auf 10-Minuten-Bins abbilden; ein Bin ist an, wenn eine Minute an ist."""
     minuten = ((df.ts - von).dt.total_seconds() // 60).to_numpy()
     idx = (minuten // PX_MINUTEN).astype(int)
     zeile = np.zeros(breite, dtype=bool)
-    gueltig = (idx >= 0) & (idx < breite) & ~np.isnan(minuten)
-    np.logical_or.at(zeile, idx[gueltig], marke[gueltig])
+    gueltig = (idx >= 0) & (idx < breite)
+    np.logical_or.at(zeile, idx[gueltig], markierung[gueltig])
     return zeile
 
 
@@ -166,16 +100,13 @@ def monatsblock(monat):
     df = lade(von, bis)
     if df.empty:
         return None
-    verdichter = markiere_verdichter(df)
-    zwangspause = markiere_zwangspause(df)
-    heizstab = markiere_heizstab(df)
+    markierungen = {s: marke(df, s) for s in SPALTEN}
     breite = von.days_in_month * 1440 // PX_MINUTEN
     return {
         "von": von,
         "breite": breite,
-        "spuren": [raster_zeile(df, m, von, breite)
-                   for m in (verdichter, heizstab, zwangspause)],
-        "kennzahlen": werte_aus(df, verdichter, zwangspause, heizstab),
+        "spuren": [raster_zeile(df, markierungen[s], von, breite) for s in SPALTEN],
+        "kennzahlen": werte_aus(df, markierungen),
     }
 
 
@@ -242,11 +173,9 @@ def zeichne_raster(bloecke, ziel):
 
     achse.text(RAND_LINKS, gesamt_hoehe - 30,
                f"1 px = {PX_MINUTEN} min, Zeile = {PX_HOEHE} px. "
-               f"Verdichter = Abluft ≤ Monatsschwelle · "
-               f"Heizstab = ΔT +{DT_ANSTIEG_K} K in {DT_FENSTER_MIN} min und "
-               f"L2 ≥ {L2_GRUNDLAST:.0f} W · "
-               f"Zwangspause = Abluft +{SPRUNG_K:.0f} K über Schwelle, "
-               f"≥ {PAUSE_MIN} min",
+               f"Zustaende aus solar.csv (ermittelt in 02_erzeuge_csv_aus_logs.pl). "
+               f"kWh aus gesetzten Leistungen: Verdichter {LEISTUNG_VERDICHTER_W:.0f} W, "
+               f"Heizstab {LEISTUNG_HEIZSTAB_W:.0f} W",
                fontsize=7, va="center", ha="left")
 
     achse.set_xlim(0, gesamt_breite)
@@ -257,19 +186,22 @@ def zeichne_raster(bloecke, ziel):
 
 
 def zeichne_monat(monat, ziel):
-    """Ein Monat als Raster, drei Zustaende untereinander."""
+    """Ein Monat als Raster, drei Zustaende untereinander. ziel=None: nur Kennzahlen."""
     block = monatsblock(monat)
     if block is None:
         print(f"{monat:%Y-%m}: keine Daten")
         return None
-    zeichne_raster([block], ziel)
+    if ziel is not None:
+        zeichne_raster([block], ziel)
     return block["kennzahlen"]
 
 
-def werte_aus(df, verdichter, zwangspause, heizstab):
+def werte_aus(df, markierungen):
     """Minuten in Stunden und Energie umrechnen."""
-    pausen = fenster(df, zwangspause, PAUSE_MIN)
+    pausen = fenster(df, markierungen["heiz_wp_zwangspause"], 3)
     minuten_pause = sum((e - s).total_seconds() / 60 for s, e in pausen)
+    verdichter = markierungen["heiz_wp_verdichter_an"]
+    heizstab = markierungen["heizstab_an"]
     return {
         "wp_std": verdichter.sum() / 60,
         "wp_kwh": verdichter.sum() / 60 * LEISTUNG_VERDICHTER_W / 1000,
@@ -282,9 +214,14 @@ def werte_aus(df, verdichter, zwangspause, heizstab):
 
 
 def schwellen_ueberschreitungen(df):
-    """Wechsel von Abluft unter nach über die Monatsschwelle."""
-    unter = (df.abluft <= df.schwelle).to_numpy()
-    return int(np.sum((~unter[:-1]) & unter[1:]))
+    """Wechsel von Verdichter an nach aus.
+
+    Entspricht der frueheren Abluft-Schwellenpruefung: die Spalte
+    heiz_wp_verdichter_an ist genau dann 1, wenn die Abluft unter der
+    Monatsschwelle liegt.
+    """
+    an = marke(df, "heiz_wp_verdichter_an")
+    return int(np.sum(an[:-1] & ~an[1:]))
 
 
 if __name__ == "__main__":
